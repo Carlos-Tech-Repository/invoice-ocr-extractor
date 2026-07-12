@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invoice → Excel</title>
+    <!--
+      Browser UI for a local invoice extractor server.
+      Self-contained on purpose: NO external scripts, fonts, analytics, or trackers
+      (no Google Analytics, no Microsoft Clarity, no CDNs). It must work fully
+      offline except for the configured AI provider: uploaded documents are sent
+      through this app's own POST /extract endpoint for vision and extraction.
+      The visual design and all interface code in this file belong to this project.
+    -->
+    <style>
+        /* ---- Palette (light + dark) ---- */
+        :root {
+            --bg-primary: #F1F5F9;
+            --bg-secondary: #E2E8F0;
+            --card: #FFFFFF;
+            --text-main: #0F172A;
+            --text-muted: #475569;
+            --text-dim: #64748B;
+            --accent: #10B981;
+            --accent-hover: #059669;
+            --accent-light: #047857;
+            --border-subtle: rgba(15, 23, 42, 0.10);
+            --border-fine: rgba(15, 23, 42, 0.06);
+            --row-alt: #F8FAFC;
+            --grid-head: #ECFDF5;
+        }
+
+        [data-theme="dark"] {
+            --bg-primary: #0A0F1C;
+            --bg-secondary: #111827;
+            --card: #161E2E;
+            --text-main: #F1F5F9;
+            --text-muted: #94A3B8;
+            --text-dim: #64748B;
+            --accent: #10B981;
+            --accent-hover: #059669;
+            --accent-light: #34D399;
+            --border-subtle: rgba(255, 255, 255, 0.10);
+            --border-fine: rgba(255, 255, 255, 0.05);
+            --row-alt: rgba(255, 255, 255, 0.02);
+            --grid-head: rgba(16, 185, 129, 0.10);
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            background: var(--bg-primary);
+            color: var(--text-main);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            font-size: 16px;
+        }
+
+        .page {
+            max-width: 1180px;
+            margin: 0 auto;
+            padding: 1.5rem 1.5rem 3rem;
+        }
+
+        /* ---- Header ---- */
+        .topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 1.75rem;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+            font-weight: 700;
+            font-size: 1.15rem;
+            letter-spacing: -0.01em;
+        }
+
+        .brand .brand-mark {
+            width: 34px;
+            height: 34px;
+            border-radius: 9px;
+            background: rgba(16, 185, 129, 0.12);
+            border: 1px solid rgba(16, 185, 129, 0.25);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--accent);
+        }
+
+        .brand .sub {
+            font-weight: 400;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+        }
+
+        .theme-toggle {
+            background: var(--card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 9px;
+            width: 38px;
+            height: 38px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: var(--text-muted);
+            transition: color 0.2s, border-color 0.2s;
+        }
+
+        .theme-toggle:hover { color: var(--accent); border-color: rgba(16, 185, 129, 0.4); }
+
+        /* ---- Two-panel card ---- */
+        .panels {
+            display: grid;
+            grid-template-columns: minmax(300px, 380px) 1fr;
+            gap: 1.25rem;
+            align-items: stretch;
+        }
+
+        .panel {
+            background: var(--card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 1rem;
+            box-shadow: 0 16px 40px -18px rgba(0, 0, 0, 0.18);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ===== Left: dropzone ===== */
+        .drop-panel { padding: 1.25rem; }
+
+        .dropzone {
+            border: 2px dashed var(--border-subtle);
+            border-radius: 0.9rem;
+            padding: 2.5rem 1.5rem;
+            height: 100%;
+            min-height: 320px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            gap: 0.35rem;
+            cursor: pointer;
+            transition: border-color 0.25s, background 0.25s;
+        }
+
+        .dropzone:hover {
+            border-color: rgba(16, 185, 129, 0.35);
+            background: rgba(16, 185, 129, 0.025);
+        }
+
+        .dropzone.drag-over {
+            border-color: var(--accent);
+            background: rgba(16, 185, 129, 0.06);
+        }
+
+        .dz-icon {
+            width: 60px;
+            height: 60px;
+            border-radius: 15px;
+            background: rgba(16, 185, 129, 0.10);
+            border: 1px solid rgba(16, 185, 129, 0.20);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--accent);
+            margin-bottom: 0.85rem;
+        }
+
+        .dz-title {
+            font-size: 1.3rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: var(--text-main);
+        }
+
+        .dz-hint {
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            line-height: 1.5;
+            max-width: 240px;
+        }
+
+        .dz-formats {
+            font-size: 0.65rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.12em;
+            margin-top: 0.1rem;
+            margin-bottom: 0.4rem;
+        }
+
+        .btn-accent {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 100%);
+            color: #fff;
+            border: none;
+            border-radius: 11px;
+            padding: 0.8rem 1.8rem;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s, opacity 0.2s;
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
+        }
+
+        .btn-accent:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 24px rgba(16, 185, 129, 0.4);
+        }
+
+        .btn-accent:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        /* ===== Left: ready / processing states ===== */
+        .state-panel {
+            padding: 2.5rem 1.5rem;
+            height: 100%;
+            min-height: 320px;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            gap: 0.5rem;
+        }
+
+        .state-panel.active { display: flex; }
+
+        .spinner {
+            width: 44px;
+            height: 44px;
+            border: 4px solid rgba(16, 185, 129, 0.18);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin-bottom: 0.5rem;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .ready-check { color: var(--accent); margin-bottom: 0.3rem; }
+
+        .ready-title {
+            font-size: 1.3rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .ready-file {
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            word-break: break-all;
+            max-width: 260px;
+        }
+
+        .btn-ghost {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            background: var(--bg-secondary);
+            color: var(--text-main);
+            border: 1px solid var(--border-subtle);
+            border-radius: 11px;
+            padding: 0.7rem 1.4rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 0.75rem;
+            transition: border-color 0.2s, color 0.2s;
+        }
+
+        .btn-ghost:hover { border-color: rgba(16, 185, 129, 0.4); color: var(--accent); }
+
+        .err-text { color: #DC2626; font-size: 0.9rem; max-width: 260px; }
+
+        /* ===== Right: spreadsheet preview ===== */
+        .preview-panel { padding: 0; min-height: 380px; }
+
+        .preview-empty {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            gap: 0.5rem;
+            padding: 2rem;
+            color: var(--text-muted);
+        }
+
+        .preview-empty .pe-icon {
+            width: 54px;
+            height: 54px;
+            border-radius: 13px;
+            background: rgba(16, 185, 129, 0.10);
+            border: 1px solid rgba(16, 185, 129, 0.20);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--accent);
+            margin-bottom: 0.6rem;
+        }
+
+        .preview-empty .pe-title {
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: var(--text-main);
+            letter-spacing: -0.01em;
+        }
+
+        .preview-empty .pe-sub { font-size: 0.9rem; }
+
+        .grid-wrap {
+            flex: 1;
+            overflow: auto;
+            display: none;
+        }
+
+        .grid-wrap.active { display: block; }
+
+        table.grid {
+            border-collapse: collapse;
+            width: 100%;
+            font-size: 0.85rem;
+            white-space: nowrap;
+        }
+
+        table.grid th, table.grid td {
+            border: 1px solid var(--border-fine);
+            padding: 0.5rem 0.75rem;
+            text-align: left;
+        }
+
+        table.grid thead th {
+            position: sticky;
+            top: 0;
+            background: var(--grid-head);
+            color: var(--text-main);
+            font-weight: 600;
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            z-index: 1;
+        }
+
+        table.grid tbody tr:nth-child(even) { background: var(--row-alt); }
+
+        table.grid td.empty { color: var(--text-dim); }
+
+        .row-num {
+            background: var(--bg-secondary) !important;
+            color: var(--text-dim);
+            text-align: center !important;
+            font-variant-numeric: tabular-nums;
+            width: 42px;
+            position: sticky;
+            left: 0;
+        }
+
+        /* ===== Action bar ===== */
+        .actions {
+            display: flex;
+            gap: 0.85rem;
+            margin-top: 1.25rem;
+        }
+
+        .actions .btn-accent { flex: 1; justify-content: center; padding: 0.9rem; }
+        .actions .btn-copy { flex: 0 0 auto; }
+
+        .btn-copy {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: var(--card);
+            color: var(--text-main);
+            border: 1px solid var(--border-subtle);
+            border-radius: 11px;
+            padding: 0.9rem 1.5rem;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: border-color 0.2s, color 0.2s, opacity 0.2s;
+        }
+
+        .btn-copy:hover:not(:disabled) { border-color: rgba(16, 185, 129, 0.4); color: var(--accent); }
+        .btn-copy:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn-copy.copied { color: var(--accent); border-color: var(--accent); }
+
+        /* ---- Responsive ---- */
+        @media (max-width: 820px) {
+            .panels { grid-template-columns: 1fr; }
+            .actions { flex-direction: column; }
+            .actions .btn-copy { justify-content: center; }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="page">
+
+        <!-- Header -->
+        <div class="topbar">
+            <div class="brand">
+                <span class="brand-mark">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
+                </span>
+                <span>Invoice&nbsp;&rarr;&nbsp;Excel <span class="sub">&nbsp;AI extractor</span></span>
+            </div>
+            <button class="theme-toggle" id="theme-toggle" aria-label="Toggle light/dark theme" title="Toggle theme">
+                <svg id="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            </button>
+        </div>
+
+        <!-- Two panels -->
+        <div class="panels">
+
+            <!-- LEFT -->
+            <div class="panel drop-panel">
+
+                <!-- State: idle dropzone -->
+                <div class="dropzone" id="dropzone">
+                    <div class="dz-icon">
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
+                    </div>
+                    <p class="dz-title">Drop your files</p>
+                    <p class="dz-hint">Upload up to 50 invoices, receipts, or scans. Each document becomes one row in Excel.</p>
+                    <p class="dz-formats">PDF &middot; PNG &middot; JPG</p>
+                    <button class="btn-accent" id="choose-btn" type="button">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                        Choose File
+                    </button>
+                </div>
+
+                <!-- State: processing -->
+                <div class="state-panel" id="processing-state">
+                    <div class="spinner"></div>
+                    <p class="ready-title">Reading and extracting&hellip;</p>
+                    <p class="ready-file" id="processing-file"></p>
+                </div>
+
+                <!-- State: done -->
+                <div class="state-panel" id="done-state">
+                    <div class="ready-check">
+                        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                    </div>
+                    <p class="ready-title">Your spreadsheet is ready</p>
+                    <p class="ready-file" id="done-file"></p>
+                    <button class="btn-ghost" id="reset-btn" type="button">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        Convert another
+                    </button>
+                </div>
+
+                <!-- State: error -->
+                <div class="state-panel" id="error-state">
+                    <div class="ready-check" style="color:#DC2626;">
+                        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    </div>
+                    <p class="ready-title">Something went wrong</p>
+                    <p class="err-text" id="error-msg"></p>
+                    <button class="btn-ghost" id="error-reset-btn" type="button">Try again</button>
+                </div>
+
+                <input type="file" id="file-input" hidden accept=".pdf,.png,.jpg,.jpeg" multiple>
+            </div>
+
+            <!-- RIGHT: preview -->
+            <div class="panel preview-panel">
+                <div class="preview-empty" id="preview-empty">
+                    <div class="pe-icon">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+                    </div>
+                    <p class="pe-title">Your spreadsheet will appear here</p>
+                    <p class="pe-sub">Drop files on the left &mdash; the invoice rows load here.</p>
+                </div>
+                <div class="grid-wrap" id="grid-wrap"></div>
+            </div>
+        </div>
+
+        <!-- Action bar: two ways to get the output -->
+        <div class="actions">
+            <button class="btn-copy" id="copy-btn" type="button" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span id="copy-label">Copy table</span>
+            </button>
+            <button class="btn-accent" id="download-btn" type="button" disabled>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                Download .xlsx
+            </button>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        // Output column order + labels — mirrors backend FIELD_ORDER / COLUMN_LABELS.
+        const FIELD_ORDER = [
+            "source_file", "document_type", "is_invoice_or_bill", "is_multi_invoice_packet",
+            "vendor_name", "vendor_tax_id", "recipient_name", "recipient_tax_id", "ship_to_name",
+            "invoice_number", "invoice_date", "due_date", "service_period_start", "service_period_end",
+            "po_number", "order_number", "supplier_reference", "account_number", "payment_terms",
+            "currency", "subtotal", "discount_amount", "shipping_amount", "service_fee_amount",
+            "tax_amount", "tax_rate", "total_amount", "amount_paid", "amount_due",
+            "payment_status", "description_summary", "review_notes"
+        ];
+        const LABELS = {
+            source_file: "Source File", document_type: "Document Type",
+            is_invoice_or_bill: "Is Invoice / Bill", is_multi_invoice_packet: "Multiple Invoices",
+            vendor_name: "Supplier / Vendor", vendor_tax_id: "Supplier Tax ID",
+            recipient_name: "Bill To / Recipient", recipient_tax_id: "Recipient Tax ID", ship_to_name: "Ship To",
+            invoice_number: "Invoice / Bill Number", invoice_date: "Invoice / Bill Date", due_date: "Due Date",
+            service_period_start: "Service Period Start", service_period_end: "Service Period End",
+            po_number: "PO Number", order_number: "Order Number", supplier_reference: "Supplier Reference",
+            account_number: "Account Number", payment_terms: "Payment Terms", currency: "Currency",
+            subtotal: "Subtotal", discount_amount: "Discount", shipping_amount: "Shipping",
+            service_fee_amount: "Service Fee / Surcharge", tax_amount: "Tax Amount", tax_rate: "Tax Rate",
+            total_amount: "Invoice Total", amount_paid: "Amount Paid / Credit Applied", amount_due: "Amount Due",
+            payment_status: "Payment Status", description_summary: "Primary Description", review_notes: "Review Notes"
+        };
+        const MAX_BATCH_FILES = 50;
+
+        const $ = (id) => document.getElementById(id);
+        const dropzone = $("dropzone");
+        const input = $("file-input");
+        const processingState = $("processing-state");
+        const doneState = $("done-state");
+        const errorState = $("error-state");
+        const previewEmpty = $("preview-empty");
+        const gridWrap = $("grid-wrap");
+        const copyBtn = $("copy-btn");
+        const downloadBtn = $("download-btn");
+        const copyLabel = $("copy-label");
+
+        let lastDownloadUrl = null;
+        let lastRows = [];
+
+        // ---- Theme toggle (remembers choice locally) ----
+        const savedTheme = localStorage.getItem("invoice_theme");
+        if (savedTheme) document.documentElement.setAttribute("data-theme", savedTheme);
+        $("theme-toggle").addEventListener("click", () => {
+            const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+            document.documentElement.setAttribute("data-theme", next);
+            localStorage.setItem("invoice_theme", next);
+        });
+
+        // ---- Panel state machine ----
+        function showState(which) {
+            dropzone.style.display = which === "idle" ? "flex" : "none";
+            processingState.classList.toggle("active", which === "processing");
+            doneState.classList.toggle("active", which === "done");
+            errorState.classList.toggle("active", which === "error");
+        }
+
+        function resetAll() {
+            showState("idle");
+            previewEmpty.style.display = "flex";
+            gridWrap.classList.remove("active");
+            gridWrap.innerHTML = "";
+            copyBtn.disabled = true;
+            downloadBtn.disabled = true;
+            lastDownloadUrl = null;
+            lastRows = [];
+            input.value = "";
+        }
+
+        // ---- Render the preview as a spreadsheet-style grid ----
+        function renderGrid(rows) {
+            const cols = FIELD_ORDER.filter(c => c in (rows[0] || {}));
+            const useCols = cols.length ? cols : FIELD_ORDER;
+            let html = "<table class='grid'><thead><tr><th class='row-num'>#</th>";
+            useCols.forEach(c => { html += `<th>${escapeHtml(LABELS[c] || c)}</th>`; });
+            html += "</tr></thead><tbody>";
+            rows.forEach((r, i) => {
+                html += `<tr><td class='row-num'>${i + 1}</td>`;
+                useCols.forEach(c => {
+                    const v = r[c];
+                    const empty = v === "" || v === null || v === undefined;
+                    html += `<td class='${empty ? "empty" : ""}'>${empty ? "&mdash;" : escapeHtml(String(v))}</td>`;
+                });
+                html += "</tr>";
+            });
+            html += "</tbody></table>";
+            gridWrap.innerHTML = html;
+            previewEmpty.style.display = "none";
+            gridWrap.classList.add("active");
+        }
+
+        function escapeHtml(s) {
+            return s.replace(/[&<>"']/g, m => (
+                { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]
+            ));
+        }
+
+        // ---- Build TSV (tab-separated) so it pastes cleanly into Excel ----
+        function rowsToTsv(rows) {
+            const cols = FIELD_ORDER.filter(c => c in (rows[0] || {}));
+            const useCols = cols.length ? cols : FIELD_ORDER;
+            const header = useCols.map(c => LABELS[c] || c).join("\t");
+            const body = rows.map(r =>
+                useCols.map(c => {
+                    const v = r[c];
+                    return (v === null || v === undefined) ? "" : String(v).replace(/\t/g, " ").replace(/\r?\n/g, " ");
+                }).join("\t")
+            );
+            return [header, ...body].join("\r\n");
+        }
+
+        // ---- Upload + extract ----
+        async function handleFiles(fileList) {
+            const files = Array.from(fileList || []);
+            if (!files.length) return;
+            if (files.length > MAX_BATCH_FILES) {
+                $("error-msg").textContent = `Choose at most ${MAX_BATCH_FILES} files in one batch.`;
+                showState("error");
+                return;
+            }
+
+            $("processing-file").textContent = files.length === 1
+                ? files[0].name
+                : `${files.length} files`;
+            showState("processing");
+
+            const form = new FormData();
+            files.forEach(f => form.append("files", f));
+
+            try {
+                const resp = await fetch("/extract", { method: "POST", body: form });
+                if (!resp.ok) {
+                    const errorBody = await resp.json().catch(() => null);
+                    throw new Error(errorBody && errorBody.detail
+                        ? errorBody.detail
+                        : `Server returned ${resp.status}`);
+                }
+                const data = await resp.json();
+                lastRows = data.rows || [];
+                lastDownloadUrl = data.download_url || null;
+                const failed = (data.results || []).filter(r => r.status === "error");
+
+                if (!lastRows.length) {
+                    $("error-msg").textContent = failed.map(r => r.error).filter(Boolean).join(" ")
+                        || "No invoice fields could be extracted from this document.";
+                    showState("error");
+                    return;
+                }
+
+                renderGrid(lastRows);
+                const completedLabel = files.length === 1
+                    ? files[0].name
+                    : `${files.length} files`;
+                $("done-file").textContent = failed.length
+                    ? `${completedLabel} — ${failed.length} file${failed.length === 1 ? " needs" : "s need"} review.`
+                    : completedLabel;
+                showState("done");
+                copyBtn.disabled = lastRows.length === 0;
+                downloadBtn.disabled = !lastDownloadUrl;
+            } catch (err) {
+                $("error-msg").textContent = err && err.message
+                    ? err.message
+                    : "Could not reach the extractor. Is the app running?";
+                showState("error");
+            }
+        }
+
+        // ---- Wire up the dropzone (drag / drop / click / choose) ----
+        dropzone.addEventListener("click", () => input.click());
+        $("choose-btn").addEventListener("click", (e) => { e.stopPropagation(); input.click(); });
+        input.addEventListener("change", (e) => handleFiles(e.target.files));
+
+        ["dragenter", "dragover"].forEach(ev =>
+            dropzone.addEventListener(ev, (e) => {
+                e.preventDefault();
+                dropzone.classList.add("drag-over");
+            })
+        );
+        ["dragleave", "drop"].forEach(ev =>
+            dropzone.addEventListener(ev, (e) => {
+                e.preventDefault();
+                dropzone.classList.remove("drag-over");
+            })
+        );
+        dropzone.addEventListener("drop", (e) => {
+            if (e.dataTransfer && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+        });
+
+        // ---- Output #1: download the .xlsx ----
+        downloadBtn.addEventListener("click", () => {
+            if (lastDownloadUrl) window.location.href = lastDownloadUrl;
+        });
+
+        // ---- Output #2: copy the table (paste into Excel) ----
+        copyBtn.addEventListener("click", async () => {
+            if (!lastRows.length) return;
+            const tsv = rowsToTsv(lastRows);
+            const ok = await copyText(tsv);
+            copyLabel.textContent = ok ? "Copied!" : "Copy failed";
+            copyBtn.classList.toggle("copied", ok);
+            setTimeout(() => {
+                copyLabel.textContent = "Copy table";
+                copyBtn.classList.remove("copied");
+            }, 1800);
+        });
+
+        // Clipboard with a fallback: navigator.clipboard needs a secure context
+        // (https or localhost). On a plain http LAN IP it is unavailable, so we
+        // fall back to a hidden textarea + execCommand.
+        async function copyText(text) {
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                }
+            } catch (_) { /* fall through */ }
+            try {
+                const ta = document.createElement("textarea");
+                ta.value = text;
+                ta.style.position = "fixed";
+                ta.style.opacity = "0";
+                document.body.appendChild(ta);
+                ta.focus();
+                ta.select();
+                const ok = document.execCommand("copy");
+                document.body.removeChild(ta);
+                return ok;
+            } catch (_) {
+                return false;
+            }
+        }
+
+        // ---- Reset buttons ----
+        $("reset-btn").addEventListener("click", resetAll);
+        $("error-reset-btn").addEventListener("click", resetAll);
+    })();
+    </script>
+</body>
+
+</html>

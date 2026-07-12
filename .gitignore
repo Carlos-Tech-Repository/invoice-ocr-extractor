@@ -1,0 +1,30 @@
+# Secrets and private data
+.env
+.env.*
+!.env.example
+Legacy/
+
+# Uploaded documents and generated exports
+exports/
+uploads/
+logs/
+sample_invoices/*
+!sample_invoices/.gitkeep
+evals/reports/
+
+# Python and tooling
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Runtime logs and OS/editor state
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.claude/

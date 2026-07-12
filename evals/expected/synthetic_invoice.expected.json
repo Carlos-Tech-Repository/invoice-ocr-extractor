@@ -1,0 +1,50 @@
+{
+  "description": "Expected bookkeeping output for both public synthetic invoice fixtures.",
+  "header": {
+    "document_type": "invoice",
+    "is_invoice_or_bill": true,
+    "is_multi_invoice_packet": false,
+    "vendor_name": "NORTHWIND DEMO SUPPLIES",
+    "vendor_tax_id": "DEMO-TAX-001",
+    "recipient_name": "GREENFIELD BOOKKEEPING",
+    "invoice_number": "DEMO-2026-001",
+    "invoice_date": "2026-07-10",
+    "due_date": "2026-08-09",
+    "service_period_start": "2026-07-01",
+    "service_period_end": "2026-07-31",
+    "po_number": "PO-DEMO-100",
+    "payment_terms": "Net 30",
+    "currency": "USD",
+    "subtotal": 1200.0,
+    "tax_amount": 60.0,
+    "tax_rate": "5%",
+    "total_amount": 1260.0,
+    "amount_due": 1260.0,
+    "payment_status": "Unpaid",
+    "description_summary": "Monthly bookkeeping consultation"
+  },
+  "line_items": [
+    {
+      "description": "Monthly bookkeeping consultation",
+      "quantity": "1",
+      "unit_price": 1200.0,
+      "line_total": 1200.0
+    }
+  ],
+  "required_validation_fields": [
+    "document_type",
+    "is_invoice_or_bill",
+    "vendor_name",
+    "recipient_name",
+    "invoice_number",
+    "invoice_date",
+    "due_date",
+    "currency",
+    "subtotal",
+    "tax_amount",
+    "total_amount",
+    "amount_due",
+    "payment_status",
+    "description_summary"
+  ]
+}
